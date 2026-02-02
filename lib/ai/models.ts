@@ -36,6 +36,12 @@ export const chatModels: ChatModel[] = [
     description: "Fast and cost-effective for simple tasks",
   },
   {
+    id: "openai/gpt-5-mini",
+    name: "GPT-5 Mini",
+    provider: "openai",
+    description: "Fast and cost-effective for simple tasks",
+  },
+  {
     id: "openai/gpt-5.2",
     name: "GPT-5.2",
     provider: "openai",
