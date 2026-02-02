@@ -2,6 +2,7 @@ import Link from "next/link";
 import { memo } from "react";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import type { Chat } from "@/lib/db/schema";
+import { setProjectIdCookie } from "@/lib/project-cookie";
 import {
   CheckCircleFillIcon,
   GlobeIcon,
@@ -45,7 +46,13 @@ const PureChatItem = ({
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={isActive}>
-        <Link href={`/chat/${chat.id}`} onClick={() => setOpenMobile(false)}>
+        <Link
+          href={`/chat/${chat.id}`}
+          onClick={() => {
+            setProjectIdCookie(chat.projectId);
+            setOpenMobile(false);
+          }}
+        >
           <span>{chat.title}</span>
         </Link>
       </SidebarMenuButton>

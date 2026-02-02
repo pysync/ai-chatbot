@@ -14,11 +14,13 @@ export type SaveDocumentProps = {
   kind: ArtifactKind;
   content: string;
   userId: string;
+  projectId: string;
 };
 
 export type CreateDocumentCallbackProps = {
   id: string;
   title: string;
+  projectId: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
 };
@@ -47,6 +49,7 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
       const draftContent = await config.onCreateDocument({
         id: args.id,
         title: args.title,
+        projectId: args.projectId,
         dataStream: args.dataStream,
         session: args.session,
       });
@@ -58,6 +61,7 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
           content: draftContent,
           kind: config.kind,
           userId: args.session.user.id,
+          projectId: args.projectId,
         });
       }
 
@@ -78,6 +82,7 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
           content: draftContent,
           kind: config.kind,
           userId: args.session.user.id,
+          projectId: args.document.projectId,
         });
       }
 

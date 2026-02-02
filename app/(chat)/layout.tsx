@@ -25,10 +25,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 async function SidebarWrapper({ children }: { children: React.ReactNode }) {
   const [session, cookieStore] = await Promise.all([auth(), cookies()]);
   const isCollapsed = cookieStore.get("sidebar_state")?.value !== "true";
+  const projectId = cookieStore.get("project_id")?.value ?? null;
 
   return (
     <SidebarProvider defaultOpen={!isCollapsed}>
-      <AppSidebar user={session?.user} />
+      <AppSidebar initialProjectId={projectId} user={session?.user} />
       <SidebarInset>{children}</SidebarInset>
     </SidebarProvider>
   );

@@ -3,6 +3,7 @@ import type { ArtifactKind } from "@/components/artifact";
 import {
   deleteDocumentsByIdAfterTimestamp,
   getDocumentsById,
+  getOrCreateDefaultProjectByUserId,
   saveDocument,
 } from "@/lib/db/queries";
 import { ChatSDKError } from "@/lib/errors";
@@ -73,12 +74,17 @@ export async function POST(request: Request) {
     }
   }
 
+  const projectId =
+    documents.at(-1)?.projectId ??
+    (await getOrCreateDefaultProjectByUserId({ userId: session.user.id })).id;
+
   const document = await saveDocument({
     id,
     content,
     title,
     kind,
     userId: session.user.id,
+    projectId,
   });
 
   return Response.json(document, { status: 200 });

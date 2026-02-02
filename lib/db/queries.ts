@@ -24,6 +24,8 @@ import {
   type DBMessage,
   document,
   message,
+  type Project,
+  project,
   type Suggestion,
   stream,
   suggestion,
@@ -40,6 +42,8 @@ import { generateHashedPassword } from "./utils";
 // biome-ignore lint: Forbidden non-null assertion.
 const client = postgres(process.env.POSTGRES_URL!);
 const db = drizzle(client);
+
+const DEFAULT_PROJECT_NAME = "General";
 
 export async function getUser(email: string): Promise<User[]> {
   try {
@@ -79,16 +83,195 @@ export async function createGuestUser() {
   }
 }
 
+export async function getProjectsByUserId({ userId }: { userId: string }) {
+  try {
+    return await db
+      .select()
+      .from(project)
+      .where(eq(project.userId, userId))
+      .orderBy(asc(project.createdAt));
+  } catch (_error) {
+    throw new ChatSDKError(
+      "bad_request:database",
+      "Failed to get projects by user id"
+    );
+  }
+}
+
+export async function getProjectById({
+  id,
+  userId,
+}: {
+  id: string;
+  userId: string;
+}) {
+  try {
+    const [selectedProject] = await db
+      .select()
+      .from(project)
+      .where(and(eq(project.id, id), eq(project.userId, userId)))
+      .limit(1);
+    return selectedProject ?? null;
+  } catch (_error) {
+    throw new ChatSDKError(
+      "bad_request:database",
+      "Failed to get project by id"
+    );
+  }
+}
+
+export async function getOrCreateDefaultProjectByUserId({
+  userId,
+}: {
+  userId: string;
+}): Promise<Project> {
+  try {
+    const [existing] = await db
+      .select()
+      .from(project)
+      .where(eq(project.userId, userId))
+      .orderBy(asc(project.createdAt))
+      .limit(1);
+
+    if (existing) {
+      return existing;
+    }
+
+    const [created] = await db
+      .insert(project)
+      .values({
+        name: DEFAULT_PROJECT_NAME,
+        userId,
+        createdAt: new Date(),
+      })
+      .returning();
+
+    if (!created) {
+      throw new Error("Project was not created");
+    }
+
+    return created;
+  } catch (_error) {
+    throw new ChatSDKError(
+      "bad_request:database",
+      "Failed to get or create default project"
+    );
+  }
+}
+
+export async function createProject({
+  userId,
+  name,
+}: {
+  userId: string;
+  name: string;
+}) {
+  try {
+    const [created] = await db
+      .insert(project)
+      .values({
+        userId,
+        name,
+        createdAt: new Date(),
+      })
+      .returning();
+
+    return created;
+  } catch (_error) {
+    throw new ChatSDKError("bad_request:database", "Failed to create project");
+  }
+}
+
+export async function updateProjectNameById({
+  id,
+  userId,
+  name,
+}: {
+  id: string;
+  userId: string;
+  name: string;
+}) {
+  try {
+    const [updated] = await db
+      .update(project)
+      .set({ name })
+      .where(and(eq(project.id, id), eq(project.userId, userId)))
+      .returning();
+    return updated ?? null;
+  } catch (_error) {
+    throw new ChatSDKError(
+      "bad_request:database",
+      "Failed to update project name"
+    );
+  }
+}
+
+export async function deleteProjectById({
+  id,
+  userId,
+}: {
+  id: string;
+  userId: string;
+}) {
+  try {
+    const [selectedProject] = await db
+      .select()
+      .from(project)
+      .where(and(eq(project.id, id), eq(project.userId, userId)))
+      .limit(1);
+
+    if (!selectedProject) {
+      return null;
+    }
+
+    const chatsInProject = await db
+      .select({ id: chat.id })
+      .from(chat)
+      .where(and(eq(chat.userId, userId), eq(chat.projectId, id)));
+
+    for (const chatRow of chatsInProject) {
+      await deleteChatById({ id: chatRow.id });
+    }
+
+    const docsInProject = await db
+      .select({ id: document.id })
+      .from(document)
+      .where(and(eq(document.userId, userId), eq(document.projectId, id)));
+
+    const documentIds = docsInProject.map((d) => d.id);
+    if (documentIds.length > 0) {
+      await db
+        .delete(suggestion)
+        .where(inArray(suggestion.documentId, documentIds));
+    }
+
+    await db
+      .delete(document)
+      .where(and(eq(document.userId, userId), eq(document.projectId, id)));
+
+    const [deleted] = await db
+      .delete(project)
+      .where(and(eq(project.id, id), eq(project.userId, userId)))
+      .returning();
+
+    return deleted ?? null;
+  } catch (_error) {
+    throw new ChatSDKError("bad_request:database", "Failed to delete project");
+  }
+}
+
 export async function saveChat({
   id,
   userId,
   title,
   visibility,
+  projectId,
 }: {
   id: string;
   userId: string;
   title: string;
   visibility: VisibilityType;
+  projectId: string;
 }) {
   try {
     return await db.insert(chat).values({
@@ -97,6 +280,7 @@ export async function saveChat({
       userId,
       title,
       visibility,
+      projectId,
     });
   } catch (_error) {
     throw new ChatSDKError("bad_request:database", "Failed to save chat");
@@ -158,11 +342,13 @@ export async function getChatsByUserId({
   limit,
   startingAfter,
   endingBefore,
+  projectId,
 }: {
   id: string;
   limit: number;
   startingAfter: string | null;
   endingBefore: string | null;
+  projectId?: string | null;
 }) {
   try {
     const extendedLimit = limit + 1;
@@ -172,9 +358,17 @@ export async function getChatsByUserId({
         .select()
         .from(chat)
         .where(
-          whereCondition
-            ? and(whereCondition, eq(chat.userId, id))
-            : eq(chat.userId, id)
+          projectId
+            ? whereCondition
+              ? and(
+                  whereCondition,
+                  eq(chat.userId, id),
+                  eq(chat.projectId, projectId)
+                )
+              : and(eq(chat.userId, id), eq(chat.projectId, projectId))
+            : whereCondition
+              ? and(whereCondition, eq(chat.userId, id))
+              : eq(chat.userId, id)
         )
         .orderBy(desc(chat.createdAt))
         .limit(extendedLimit);
@@ -327,12 +521,14 @@ export async function saveDocument({
   kind,
   content,
   userId,
+  projectId,
 }: {
   id: string;
   title: string;
   kind: ArtifactKind;
   content: string;
   userId: string;
+  projectId: string;
 }) {
   try {
     return await db
@@ -343,6 +539,7 @@ export async function saveDocument({
         kind,
         content,
         userId,
+        projectId,
         createdAt: new Date(),
       })
       .returning();

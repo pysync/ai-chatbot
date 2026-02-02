@@ -1,17 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { User } from "next-auth";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useSWRConfig } from "swr";
-import { unstable_serialize } from "swr/infinite";
 import { PlusIcon, TrashIcon } from "@/components/icons";
-import {
-  getChatHistoryPaginationKey,
-  SidebarHistory,
-} from "@/components/sidebar-history";
+import { SidebarHistory } from "@/components/sidebar-history";
+import { SidebarProjects } from "@/components/sidebar-projects";
 import { SidebarUserNav } from "@/components/sidebar-user-nav";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +19,7 @@ import {
   SidebarMenu,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { getProjectIdFromCookie } from "@/lib/project-cookie";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,11 +32,36 @@ import {
 } from "./ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-export function AppSidebar({ user }: { user: User | undefined }) {
+export function AppSidebar({
+  user,
+  initialProjectId,
+}: {
+  user: User | undefined;
+  initialProjectId: string | null;
+}) {
   const router = useRouter();
+  const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   const { mutate } = useSWRConfig();
   const [showDeleteAllDialog, setShowDeleteAllDialog] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
+    initialProjectId
+  );
+
+  useEffect(() => {
+    if (!pathname) {
+      return;
+    }
+
+    const cookieProjectId = getProjectIdFromCookie();
+    if (!cookieProjectId) {
+      return;
+    }
+
+    if (cookieProjectId !== selectedProjectId) {
+      setSelectedProjectId(cookieProjectId);
+    }
+  }, [pathname, selectedProjectId]);
 
   const handleDeleteAll = () => {
     const deletePromise = fetch("/api/history", {
@@ -48,7 +71,9 @@ export function AppSidebar({ user }: { user: User | undefined }) {
     toast.promise(deletePromise, {
       loading: "Deleting all chats...",
       success: () => {
-        mutate(unstable_serialize(getChatHistoryPaginationKey));
+        mutate(
+          (key) => typeof key === "string" && key.startsWith("/api/history")
+        );
         setShowDeleteAllDialog(false);
         router.replace("/");
         router.refresh();
@@ -117,7 +142,12 @@ export function AppSidebar({ user }: { user: User | undefined }) {
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarHistory user={user} />
+          <SidebarProjects
+            selectedProjectId={selectedProjectId}
+            setSelectedProjectId={setSelectedProjectId}
+            user={user}
+          />
+          <SidebarHistory projectId={selectedProjectId} user={user} />
         </SidebarContent>
         <SidebarFooter>{user && <SidebarUserNav user={user} />}</SidebarFooter>
       </Sidebar>

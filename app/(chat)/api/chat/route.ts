@@ -24,6 +24,8 @@ import {
   getChatById,
   getMessageCountByUserId,
   getMessagesByChatId,
+  getOrCreateDefaultProjectByUserId,
+  getProjectById,
   saveChat,
   saveMessages,
   updateChatTitleById,
@@ -61,6 +63,7 @@ export async function POST(request: Request) {
   try {
     const { id, message, messages, selectedChatModel, selectedVisibilityType } =
       requestBody;
+    const { selectedProjectId } = requestBody;
 
     const session = await auth();
 
@@ -82,6 +85,7 @@ export async function POST(request: Request) {
     const isToolApprovalFlow = Boolean(messages);
 
     const chat = await getChatById({ id });
+    let projectId: string | null = null;
     let messagesFromDb: DBMessage[] = [];
     let titlePromise: Promise<string> | null = null;
 
@@ -92,15 +96,33 @@ export async function POST(request: Request) {
       if (!isToolApprovalFlow) {
         messagesFromDb = await getMessagesByChatId({ id });
       }
+      projectId = chat.projectId;
     } else if (message?.role === "user") {
+      const selectedProject = selectedProjectId
+        ? await getProjectById({
+            id: selectedProjectId,
+            userId: session.user.id,
+          })
+        : null;
+
+      const resolvedProject =
+        selectedProject ??
+        (await getOrCreateDefaultProjectByUserId({ userId: session.user.id }));
+
       await saveChat({
         id,
         userId: session.user.id,
         title: "New chat",
         visibility: selectedVisibilityType,
+        projectId: resolvedProject.id,
       });
       titlePromise = generateTitleFromUserMessage({ message });
+      projectId = resolvedProject.id;
     }
+
+    const resolvedProjectId =
+      projectId ??
+      (await getOrCreateDefaultProjectByUserId({ userId: session.user.id })).id;
 
     const uiMessages = isToolApprovalFlow
       ? (messages as ChatMessage[])
@@ -161,7 +183,11 @@ export async function POST(request: Request) {
             : undefined,
           tools: {
             getWeather,
-            createDocument: createDocument({ session, dataStream }),
+            createDocument: createDocument({
+              session,
+              dataStream,
+              projectId: resolvedProjectId,
+            }),
             updateDocument: updateDocument({ session, dataStream }),
             requestSuggestions: requestSuggestions({ session, dataStream }),
           },
